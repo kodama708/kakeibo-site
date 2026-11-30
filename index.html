@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>家計簿ノート</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: やわらかく、遊び心のある自分用ノート
+   IDEA: クリーム色の無地ノートに、種類ごとのマスキングテープを貼って使う家計簿
+   PICTURE: 手書き風の合計金額と、内訳として貼られたテープの帯そのもの
+   COLOUR and TYPE: クリーム紙＋墨色の文字、6色のテープ。見出しと合計は Klee One、ほかは Zen Kaku Gothic New
+   LAYOUT: スマホ1列。上に期間、合計、テープの内訳、その下に記録の一覧。右下に＋ */
+:root{color-scheme:light dark;
+  --bg:light-dark(#e9e1cf,#1c1916);
+  --paper:light-dark(#fbf5e6,#2a2621);
+  --ink:light-dark(#2f2a24,#efe6d4);
+  --sub:light-dark(#7a6f60,#b3a893);
+  --line:light-dark(#e6dcc6,#3d372f);
+  --shadow:light-dark(rgba(80,60,30,.14),rgba(0,0,0,.45));
+  --pen:light-dark(#2c3e63,#c9d6f2);
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.hand{font-family:"Klee One","Zen Kaku Gothic New",serif}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--pen);outline-offset:2px}
+.page{max-width:560px;margin:0 auto;min-height:100vh;background:var(--paper);box-shadow:0 0 40px var(--shadow);padding:20px 18px 120px;position:relative}
+.sample{font-size:13px;color:var(--sub);margin:0 0 6px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:600}
+.icon{width:44px;height:44px;border:0;background:none;border-radius:50%;display:grid;place-items:center;color:var(--sub)}
+.icon:hover{background:var(--line)}
+.tabs{display:flex;gap:6px;margin:18px 0 6px}
+.tabs button{flex:1;min-height:44px;border:1.5px solid var(--line);background:none;border-radius:999px;font-weight:500}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.nav{display:flex;align-items:center;justify-content:space-between;margin:6px 0 0}
+.nav .label{font-size:18px;font-weight:600}
+.total{margin:14px 0 4px;text-align:center}
+.total small{display:block;color:var(--sub);font-size:14px}
+.total .num{font-size:clamp(44px,13vw,60px);line-height:1.05;font-weight:600;color:var(--pen);white-space:nowrap}
+.total .num::after{content:"";display:block;height:6px;margin:2px auto 0;width:70%;border-radius:4px;background:var(--pen);opacity:.18;transform:rotate(-1deg)}
+h2{font-size:22px;margin:28px 0 12px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+h2 .clear{font:14px "Zen Kaku Gothic New",sans-serif;border:0;background:none;color:var(--pen);text-decoration:underline;min-height:44px}
+.tapes{display:grid;gap:12px}
+.tape{position:relative;display:grid;grid-template-columns:6.5em minmax(0,1fr) auto;align-items:center;gap:10px;border:0;background:none;padding:0;text-align:left;min-height:44px}
+.tape .strip{position:relative;padding:8px 10px;font-weight:700;font-size:15px;background:var(--c);color:#2f2a24;transform:rotate(var(--r));
+  clip-path:polygon(0px 100.0%,4px 83.3%,0px 66.7%,4px 50.0%,0px 33.3%,4px 16.7%,0px 0.0%,calc(100% - 0px) 0.0%,calc(100% - 4px) 16.7%,calc(100% - 0px) 33.3%,calc(100% - 4px) 50.0%,calc(100% - 0px) 66.7%,calc(100% - 4px) 83.3%,calc(100% - 0px) 100.0%);
+  opacity:.92;text-align:center;white-space:nowrap}
+.tape .bar{height:14px;border-radius:3px;background:var(--line);overflow:hidden}
+.tape .bar i{display:block;height:100%;background:var(--c);opacity:.85}
+.tape .amt{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-weight:500}
+.tape .amt small{display:block;font-size:13px;color:var(--sub);font-weight:400}
+.tape[aria-pressed=true] .strip{outline:2px dashed var(--ink);outline-offset:3px}
+.tapes.picked .tape[aria-pressed=false]{opacity:.4}
+.list{list-style:none;margin:0;padding:0}
+.day{font-size:14px;color:var(--sub);margin:16px 0 4px;border-bottom:1px dashed var(--line);padding-bottom:2px}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--line)}
+.dot{width:14px;height:22px;background:var(--c);transform:rotate(-6deg);opacity:.9}
+.row .amt{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.row .more{width:40px;height:40px;border:0;background:none;border-radius:50%;color:var(--sub)}
+.empty{color:var(--sub);text-align:center;padding:24px 0}
+.fab{position:fixed;right:max(18px,calc(50vw - 262px));bottom:22px;width:64px;height:64px;border-radius:50%;border:0;background:var(--pen);color:var(--paper);font-size:34px;line-height:1;box-shadow:0 6px 18px var(--shadow);transition:transform .15s}
+.fab:active{transform:scale(.94)}
+.sheet-bg{position:fixed;inset:0;background:rgba(30,22,10,.35);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.sheet-bg.open{display:flex}
+.sheet{width:100%;max-width:560px;background:var(--paper);border-radius:18px 18px 0 0;padding:18px 18px 28px;box-shadow:0 -8px 30px var(--shadow);max-height:90vh;overflow:auto}
+.sheet h3{font-size:24px;margin:0 0 12px;font-weight:600}
+label.f{display:block;font-size:14px;color:var(--sub);margin:12px 0 4px}
+input[type=date],input[type=number],input[type=text]{width:100%;font:16px "Zen Kaku Gothic New",sans-serif;padding:10px 12px;min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
+input.big{font-size:26px;font-family:"Klee One",serif;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:0;padding:8px 12px;min-height:44px;background:var(--c);color:#2f2a24;font-weight:700;opacity:.55;transform:rotate(var(--r))}
+.chip[aria-pressed=true]{opacity:1;outline:2px dashed var(--ink);outline-offset:2px}
+.acts{display:flex;gap:10px;margin-top:20px}
+.acts button{flex:1;min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:none;font-weight:700}
+.acts .main{background:var(--pen);color:var(--paper);border-color:var(--pen)}
+.acts .del{color:#b23a2a;border-color:currentColor;flex:0 0 auto;padding:0 16px}
+.msg{color:#b23a2a;font-size:14px;min-height:1.2em;margin:8px 0 0}
+.colrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0}
+.colrow .strip{padding:8px 10px;background:var(--c);color:#2f2a24;font-weight:700;transform:rotate(var(--r));text-align:center}
+.colrow input[type=color]{width:52px;height:44px;border:1.5px solid var(--line);border-radius:10px;background:none;padding:2px}
+.note{font-size:13px;color:var(--sub);margin-top:14px}
+.status{font-size:13px;color:var(--sub);min-height:1.4em;margin:0 0 6px}
+.status.err{color:#b23a2a}
+.setup{border:2px dashed var(--line);border-radius:14px;padding:16px;margin:18px 0;text-align:center}
+.setup p{margin:0 0 10px}
+.setup button,.btn{min-height:44px;border-radius:12px;border:1.5px solid var(--pen);background:var(--pen);color:var(--paper);font-weight:700;padding:0 18px}
+.btn.sub{background:none;color:var(--ink);border-color:var(--line)}
+.tokrow{display:flex;gap:8px;flex-wrap:wrap}.tokrow input{flex:1 1 200px}
+hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
+@media(prefers-reduced-motion:reduce){.fab{transition:none}}
+</style>
+</head>
+<body>
+<div class="page">
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <header>
+    <h1 class="hand">家計簿ノート</h1>
+    <button class="icon" id="openSet" aria-label="設定（種類と色・鍵）">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <div class="setup" id="setup" hidden>
+    <p>記録を読み書きするには、最初にこの端末で鍵（トークン）を入れてください。</p>
+    <button type="button" id="setupBtn">鍵を入れる</button>
+  </div>
+
+  <div class="tabs" role="group" aria-label="期間">
+    <button data-p="week" aria-pressed="false">1週間</button>
+    <button data-p="month" aria-pressed="true">1か月</button>
+    <button data-p="year" aria-pressed="false">1年</button>
+  </div>
+  <div class="nav">
+    <button class="icon" id="prev" aria-label="前の期間">◀</button>
+    <span class="label" id="plabel"></span>
+    <button class="icon" id="next" aria-label="次の期間">▶</button>
+  </div>
+
+  <div class="total">
+    <small>この期間の出費</small>
+    <div class="num hand" id="total"></div>
+  </div>
+
+  <h2 class="hand">内訳</h2>
+  <div class="tapes" id="tapes"></div>
+
+  <h2 class="hand"><span id="listTitle">記録</span><button class="clear" id="clear" hidden>すべて表示</button></h2>
+  <div id="list"></div>
+</div>
+
+<button class="fab" id="add" aria-label="出費を記録する">＋</button>
+
+<div class="sheet-bg" id="entryBg">
+  <form class="sheet" id="entry" aria-labelledby="entryTitle">
+    <h3 class="hand" id="entryTitle">出費を書く</h3>
+    <label class="f" for="fAmt">金額（円）</label>
+    <input class="big" id="fAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="0">
+    <label class="f">種類</label>
+    <div class="chips" id="fCats"></div>
+    <label class="f" for="fDate">日付</label>
+    <input id="fDate" type="date">
+    <p class="msg" id="fMsg"></p>
+    <div class="acts">
+      <button type="button" class="del" id="fDel" hidden>消す</button>
+      <button type="button" id="fCancel">やめる</button>
+      <button type="submit" class="main">書く</button>
+    </div>
+  </form>
+</div>
+
+<div class="sheet-bg" id="setBg">
+  <div class="sheet" role="dialog" aria-labelledby="setTitle">
+    <h3 class="hand" id="setTitle">種類と色</h3>
+    <div id="colors"></div>
+    <label class="f" for="newCat">種類を足す</label>
+    <div class="tokrow"><input id="newCat" type="text" placeholder="例：住まい"><button type="button" id="addCat" class="btn sub">足す</button></div>
+    <p class="msg" id="catMsg"></p>
+
+    <hr class="sep">
+    <h3 class="hand">鍵（トークン）</h3>
+    <p class="note" id="tokState"></p>
+    <label class="f" for="tokIn">鍵を貼り付ける</label>
+    <div class="tokrow"><input id="tokIn" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_..."><button type="button" id="tokSave" class="btn">この端末に保存</button></div>
+    <p class="msg" id="tokMsg"></p>
+    <button type="button" id="tokDel" class="btn sub" hidden>この端末から鍵を消す</button>
+    <p class="note">鍵はこの端末のブラウザの中にだけ保存され、GitHub以外には送られません。</p>
+
+    <div class="acts"><button type="button" id="setClose" class="main">閉じる</button></div>
+  </div>
+</div>
+
+<script>
+{
+const REPO = 'kodama708/kakeibo-data';
+const FILE = 'kakeibo.json';
+const API = `https://api.github.com/repos/${REPO}`;
+const TOKEN_KEY = 'kakeibo-token';
+const DEFAULT_CATS = [
+  {name:'食費', color:'#f4a582'}, {name:'交通費', color:'#8ec5e8'}, {name:'趣味娯楽', color:'#c9a7e3'},
+  {name:'交際費', color:'#f5b8cc'}, {name:'日用品', color:'#a9d6a0'}, {name:'学業', color:'#f2d36b'},
+];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeColor = c => /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#cccccc';
+const yen = n => n.toLocaleString('ja-JP') + '円';
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const tilts = ['-1.5deg','1deg','-.5deg','1.5deg','-1deg','.5deg','-1.2deg','.8deg'];
+
+// ---- 鍵 ----
+const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
+const setToken = t => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); return true; } catch { return false; } };
+
+// ---- 状態 ----
+let data = {categories: DEFAULT_CATS.map(c => ({...c})), records: []};
+let loaded = false;
+let period = 'month';
+let anchor = new Date();
+let picked = null;
+let editing = null;
+
+function status(text, err) { const el = $('#status'); el.textContent = text; el.classList.toggle('err', !!err); }
+
+// ---- GitHub とのやりとり ----
+const b64decode = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g, '')), c => c.charCodeAt(0)));
+const b64encode = s => { const bytes = new TextEncoder().encode(s); let bin = ''; for (const x of bytes) bin += String.fromCharCode(x); return btoa(bin); };
+
+async function gh(path, opts = {}) {
+  return fetch(API + path, {
+    ...opts, cache: 'no-store',
+    headers: {Authorization: 'Bearer ' + getToken(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? {'Content-Type': 'application/json'} : {})},
+  });
+}
+
+class GhError extends Error {}
+async function explain(r) {
+  if (r.status === 401) return new GhError('鍵が正しくないか、期限が切れています。設定から鍵を入れ直してください。');
+  if (r.status === 403) return new GhError('この鍵では読み書きできません。鍵の権限（Contents の読み書き）を確かめてください。');
+  if (r.status === 404) return new GhError('記録の置き場が見つかりません。鍵に kakeibo-data が含まれているか確かめてください。');
+  return new GhError(`GitHub とのやりとりに失敗しました（${r.status}）。少し待ってからもう一度試してください。`);
+}
+
+function normalize(d) {
+  const cats = Array.isArray(d && d.categories) ? d.categories.filter(c => c && typeof c.name === 'string').map(c => ({name: c.name, color: safeColor(c.color)})) : [];
+  const recs = Array.isArray(d && d.records) ? d.records.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && Number.isInteger(x.amount) && typeof x.category === 'string')
+    .map(x => ({id: Number(x.id), date: x.date, amount: x.amount, category: x.category})) : [];
+  return {categories: cats.length ? cats : DEFAULT_CATS.map(c => ({...c})), records: recs};
+}
+
+// 最新のファイルを読む。ファイルがまだなければ sha は null
+async function fetchLatest() {
+  const r = await gh(`/contents/${FILE}`);
+  if (r.ok) { const j = await r.json(); return {data: normalize(JSON.parse(b64decode(j.content))), sha: j.sha}; }
+  if (r.status === 404) {
+    const repo = await gh('');  // 置き場には届くか
+    if (repo.ok) return {data: normalize(null), sha: null};
+    throw await explain(repo);
+  }
+  throw await explain(r);
+}
+
+async function load() {
+  if (!getToken()) { $('#setup').hidden = false; status(''); render(); return; }
+  $('#setup').hidden = true;
+  status('記録を読み込んでいます…');
+  try {
+    const latest = await fetchLatest();
+    data = latest.data; loaded = true;
+    status(latest.sha ? '' : 'まだ記録がありません。＋から書くと、記録のファイルが作られます。');
+  } catch (e) {
+    loaded = false;
+    status(e instanceof GhError ? e.message : 'ネットにつながっていないようです。つながってから開き直してください。', true);
+  }
+  render();
+}
+
+// 変更は「最新を読む → 変更を当てる → 保存」。ほかの端末と同時に書いても上書きし合わないよう、ぶつかったらやり直す
+let queue = Promise.resolve();
+function change(apply, message) {
+  apply(data); render();  // 先に画面へ反映
+  queue = queue.then(async () => {
+    status('保存しています…');
+    try {
+      for (let tries = 0; tries < 3; tries++) {
+        const latest = await fetchLatest();
+        apply(latest.data);
+        const body = {message, content: b64encode(JSON.stringify(latest.data, null, 2) + '\n'), ...(latest.sha ? {sha: latest.sha} : {})};
+        const r = await gh(`/contents/${FILE}`, {method: 'PUT', body: JSON.stringify(body)});
+        if (r.ok) { data = latest.data; loaded = true; render(); status('保存しました'); setTimeout(() => { if ($('#status').textContent === '保存しました') status(''); }, 2000); return; }
+        if (r.status !== 409 && r.status !== 422) throw await explain(r);
+      }
+      throw new GhError('ほかの端末と同時に書き込んでいて保存できませんでした。もう一度試してください。');
+    } catch (e) {
+      status((e instanceof GhError ? e.message : 'ネットにつながっていないため、保存できませんでした。') + ' 画面は保存済みの内容に戻します。', true);
+      try { data = (await fetchLatest()).data; } catch {}
+      render();
+    }
+  });
+}
+const nextId = d => Math.max(0, ...d.records.map(x => x.id || 0)) + 1;
+
+// ---- 表示 ----
+function range() {
+  const a = anchor;
+  if (period === 'month') return [new Date(a.getFullYear(), a.getMonth(), 1), new Date(a.getFullYear(), a.getMonth()+1, 0)];
+  if (period === 'year') return [new Date(a.getFullYear(), 0, 1), new Date(a.getFullYear(), 11, 31)];
+  const s = new Date(a); s.setDate(a.getDate() - ((a.getDay() + 6) % 7));  // 月曜はじまり
+  const e = new Date(s); e.setDate(s.getDate() + 6); return [s, e];
+}
+function label([s, e]) {
+  if (period === 'month') return `${s.getFullYear()}年${s.getMonth()+1}月`;
+  if (period === 'year') return `${s.getFullYear()}年`;
+  return `${s.getMonth()+1}/${s.getDate()}（月）〜 ${e.getMonth()+1}/${e.getDate()}（日）`;
+}
+const colorOf = n => safeColor((data.categories.find(c => c.name === n) || {}).color);
+
+function render() {
+  const r = range(), [s, e] = r.map(iso);
+  const inP = data.records.filter(x => x.date >= s && x.date <= e);
+  const total = inP.reduce((t, x) => t + x.amount, 0);
+  $('#plabel').textContent = label(r);
+  $('#total').textContent = yen(total);
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === period));
+
+  const names = data.categories.map(c => c.name);
+  const extra = [...new Set(inP.map(x => x.category).filter(n => !names.includes(n)))].map(n => ({name: n, color: '#cccccc'}));
+  const sums = [...data.categories, ...extra].map(c => ({...c, sum: inP.filter(x => x.category === c.name).reduce((t, x) => t + x.amount, 0)}));
+  const max = Math.max(1, ...sums.map(c => c.sum));
+  $('#tapes').classList.toggle('picked', !!picked);
+  $('#tapes').innerHTML = sums.map((c, i) => `
+    <button class="tape" data-cat="${esc(c.name)}" aria-pressed="${picked === c.name}" style="--c:${safeColor(c.color)};--r:${tilts[i % tilts.length]}">
+      <span class="strip">${esc(c.name)}</span>
+      <span class="bar"><i style="width:${c.sum / max * 100}%"></i></span>
+      <span class="amt">${yen(c.sum)}<small>${total ? Math.round(c.sum / total * 100) : 0}%</small></span>
+    </button>`).join('');
+
+  const shown = inP.filter(x => !picked || x.category === picked).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  $('#listTitle').textContent = picked ? `${picked}の記録` : '記録';
+  $('#clear').hidden = !picked;
+  if (!shown.length) { $('#list').innerHTML = '<p class="empty">この期間の記録はまだありません。右下の＋から書けます。</p>'; return; }
+  let html = '', last = '';
+  for (const x of shown) {
+    if (x.date !== last) {
+      if (last) html += '</ul>';
+      const d = parse(x.date);
+      html += `<div class="day">${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）</div><ul class="list">`;
+      last = x.date;
+    }
+    html += `<li class="row" style="--c:${colorOf(x.category)}"><span class="dot" aria-hidden="true"></span><span>${esc(x.category)}</span><span class="amt">${yen(x.amount)}</span><button class="more" data-id="${esc(x.id)}" aria-label="${esc(x.category)} ${yen(x.amount)}を直す・消す">✎</button></li>`;
+  }
+  $('#list').innerHTML = html + '</ul>';
+}
+
+function shift(dir) {
+  const a = new Date(anchor);
+  if (period === 'month') a.setMonth(a.getMonth() + dir, 1);
+  else if (period === 'year') a.setFullYear(a.getFullYear() + dir);
+  else a.setDate(a.getDate() + 7 * dir);
+  anchor = a; render();
+}
+
+// ---- 入力 ----
+let fCat = null;
+function chips() {
+  $('#fCats').innerHTML = data.categories.map((c, i) => `<button type="button" class="chip" data-cat="${esc(c.name)}" aria-pressed="${fCat === c.name}" style="--c:${safeColor(c.color)};--r:${tilts[i % tilts.length]}">${esc(c.name)}</button>`).join('');
+}
+function openEntry(rec) {
+  if (!getToken()) { openSettings(); return; }
+  editing = rec || null;
+  fCat = rec ? rec.category : (picked || null);
+  $('#entryTitle').textContent = rec ? '記録を直す' : '出費を書く';
+  $('#fAmt').value = rec ? rec.amount : '';
+  $('#fDate').value = rec ? rec.date : iso(new Date());
+  $('#fDel').hidden = !rec;
+  $('#fMsg').textContent = '';
+  chips();
+  $('#entryBg').classList.add('open');
+  setTimeout(() => $('#fAmt').focus(), 50);
+}
+const closeEntry = () => $('#entryBg').classList.remove('open');
+
+// ---- 設定 ----
+function colors() {
+  $('#colors').innerHTML = data.categories.map((c, i) => `
+    <div class="colrow"><span class="strip" style="--c:${safeColor(c.color)};--r:${tilts[i % tilts.length]}">${esc(c.name)}</span>
+    <input type="color" value="${safeColor(c.color)}" data-i="${i}" aria-label="${esc(c.name)}の色"></div>`).join('');
+}
+function tokState() {
+  const has = !!getToken();
+  $('#tokState').textContent = has ? 'この端末には鍵が保存されています。' : 'この端末にはまだ鍵がありません。';
+  $('#tokDel').hidden = !has;
+}
+function openSettings() { colors(); tokState(); $('#tokMsg').textContent = ''; $('#catMsg').textContent = ''; $('#setBg').classList.add('open'); }
+
+// ---- 操作 ----
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { period = b.dataset.p; render(); } });
+$('#prev').addEventListener('click', () => shift(-1));
+$('#next').addEventListener('click', () => shift(1));
+$('#tapes').addEventListener('click', e => { const b = e.target.closest('.tape'); if (b) { picked = picked === b.dataset.cat ? null : b.dataset.cat; render(); } });
+$('#clear').addEventListener('click', () => { picked = null; render(); });
+$('#list').addEventListener('click', e => { const b = e.target.closest('.more'); if (b) openEntry(data.records.find(x => String(x.id) === b.dataset.id)); });
+$('#add').addEventListener('click', () => openEntry(null));
+$('#setupBtn').addEventListener('click', openSettings);
+$('#fCats').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { fCat = b.dataset.cat; chips(); } });
+$('#fCancel').addEventListener('click', closeEntry);
+$('#entryBg').addEventListener('click', e => { if (e.target.id === 'entryBg') closeEntry(); });
+$('#fDel').addEventListener('click', () => {
+  const id = editing.id, msg = `記録を消す: ${editing.date} ${editing.category} ${editing.amount}円`;
+  closeEntry();
+  change(d => { d.records = d.records.filter(x => x.id !== id); }, msg);
+});
+$('#entry').addEventListener('submit', e => {
+  e.preventDefault();
+  const amount = Number($('#fAmt').value);
+  const date = $('#fDate').value;
+  if (!(Number.isInteger(amount) && amount > 0)) { $('#fMsg').textContent = '金額を1円以上の整数で入れてください。'; return; }
+  if (!fCat) { $('#fMsg').textContent = '種類を選んでください。'; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { $('#fMsg').textContent = '日付を入れてください。'; return; }
+  const cat = fCat;
+  if (editing) {
+    const id = editing.id;
+    change(d => { const x = d.records.find(x => x.id === id); if (x) Object.assign(x, {amount, date, category: cat}); }, `記録を直す: ${date} ${cat} ${amount}円`);
+  } else {
+    change(d => { d.records.push({id: nextId(d), date, amount, category: cat}); }, `記録を書く: ${date} ${cat} ${amount}円`);
+  }
+  closeEntry();
+});
+$('#openSet').addEventListener('click', openSettings);
+$('#setClose').addEventListener('click', () => $('#setBg').classList.remove('open'));
+$('#setBg').addEventListener('click', e => { if (e.target.id === 'setBg') $('#setBg').classList.remove('open'); });
+$('#colors').addEventListener('input', e => {  // 動かしている間は見た目だけ変える
+  const i = e.target.dataset.i; if (i == null) return;
+  data.categories[i].color = e.target.value; e.target.previousElementSibling.style.setProperty('--c', e.target.value); render();
+});
+$('#colors').addEventListener('change', e => {  // 決めたら保存
+  const i = e.target.dataset.i; if (i == null) return;
+  const name = data.categories[i].name, color = safeColor(e.target.value);
+  if (!getToken()) return;
+  change(d => { const c = d.categories.find(c => c.name === name); if (c) c.color = color; }, `色を変える: ${name}`);
+});
+$('#addCat').addEventListener('click', () => {
+  const n = $('#newCat').value.trim();
+  if (!n) { $('#catMsg').textContent = '種類の名前を入れてください。'; return; }
+  if (data.categories.some(c => c.name === n)) { $('#catMsg').textContent = 'その種類はもうあります。'; return; }
+  if (!getToken()) { $('#catMsg').textContent = '先に鍵を入れてください。'; return; }
+  $('#newCat').value = ''; $('#catMsg').textContent = '';
+  change(d => { if (!d.categories.some(c => c.name === n)) d.categories.push({name: n, color: '#d9c9a8'}); }, `種類を足す: ${n}`);
+  setTimeout(colors, 0);
+});
+$('#tokSave').addEventListener('click', () => {
+  const t = $('#tokIn').value.trim();
+  if (!t) { $('#tokMsg').textContent = '鍵を貼り付けてください。'; return; }
+  if (!setToken(t)) { $('#tokMsg').textContent = 'このブラウザでは鍵を保存できませんでした。'; return; }
+  $('#tokIn').value = ''; $('#tokMsg').textContent = ''; tokState();
+  $('#setBg').classList.remove('open');
+  load();
+});
+$('#tokDel').addEventListener('click', () => { setToken(''); tokState(); data = {categories: DEFAULT_CATS.map(c => ({...c})), records: []}; loaded = false; load(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeEntry(); $('#setBg').classList.remove('open'); } });
+
+load();
+}
+</script>
+</body>
+</html>
