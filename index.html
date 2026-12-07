@@ -64,6 +64,18 @@ h2 .clear{font:14px "Zen Kaku Gothic New",sans-serif;border:0;background:none;co
 .dot{width:14px;height:22px;background:var(--c);transform:rotate(-6deg);opacity:.9}
 .row .amt{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
 .row .more{width:40px;height:40px;border:0;background:none;border-radius:50%;color:var(--sub)}
+.fold>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-height:44px;padding:10px 2px;border-bottom:1px dashed var(--line)}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary .ft::before{content:"▸";display:inline-block;width:1.1em;color:var(--sub);transition:transform .15s}
+.fold[open]>summary .ft::before{transform:rotate(90deg)}
+.fold .ft small{font:400 13px "Zen Kaku Gothic New",sans-serif;color:var(--sub);margin-left:.6em}
+.fold .fs{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.fm>summary{font:600 20px "Klee One",serif;border-bottom:1.5px solid var(--line)}
+.fw>summary{font-weight:700;font-size:16px;padding-left:10px}
+.fd>summary{font-size:14px;color:var(--sub);padding-left:22px}
+.fd>summary .fs{color:var(--ink);font-size:14px}
+.fd>.fbody{padding:0 0 8px 22px}
+.fold .fold .fd>.fbody{padding-left:22px}
 .empty{color:var(--sub);text-align:center;padding:24px 0}
 .fab{position:fixed;right:max(18px,calc(50vw - 262px));bottom:22px;width:64px;height:64px;border-radius:50%;border:0;background:var(--pen);color:var(--paper);font-size:34px;line-height:1;box-shadow:0 6px 18px var(--shadow);transition:transform .15s}
 .fab[hidden]{display:none}
@@ -373,17 +385,37 @@ function render() {
   $('#listTitle').textContent = picked ? `${picked}の記録` : '記録';
   $('#clear').hidden = !picked;
   if (!shown.length) { $('#list').innerHTML = '<p class="empty">この期間の記録はまだありません。右下の＋から書けます。</p>'; return; }
-  let html = '', last = '';
-  for (const x of shown) {
-    if (x.date !== last) {
-      if (last) html += '</ul>';
-      const d = parse(x.date);
-      html += `<div class="day">${d.getMonth()+1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）</div><ul class="list">`;
-      last = x.date;
-    }
-    html += `<li class="row" style="--c:${colorOf(x.category)}"><span class="dot" aria-hidden="true"></span><span>${esc(x.category)}</span><span class="amt">${yen(x.amount)}</span><button class="more" data-id="${esc(x.id)}" aria-label="${esc(x.category)} ${yen(x.amount)}を直す・消す">✎</button></li>`;
-  }
-  $('#list').innerHTML = html + '</ul>';
+  $('#list').innerHTML = foldList(shown, !!picked);
+}
+
+// ---- 記録の一覧：選んだ期間の中を、細かい単位でたためるようにする（馬券新聞の記録一覧と同じ形） ----
+// 1年 → 月 → 週 → 日／1か月 → 週 → 日／1週間 → 日／1日 → たたまない。週は月曜はじまりで、月の中で第1週・第2週…と数える
+const openFolds = new Set(); let foldScope = '';
+const WD = '日月火水木金土';
+function weekInMonth(ds) { const d = parse(ds), off = (new Date(d.getFullYear(), d.getMonth(), 1).getDay() + 6) % 7; return Math.floor((d.getDate() + off - 1) / 7) + 1; }
+function rowsHtml(list) {
+  return '<ul class="list">' + list.map(x => `<li class="row" style="--c:${colorOf(x.category)}"><span class="dot" aria-hidden="true"></span><span>${esc(x.category)}</span><span class="amt">${yen(x.amount)}</span><button class="more" data-id="${esc(x.id)}" aria-label="${esc(x.category)} ${yen(x.amount)}を直す・消す">✎</button></li>`).join('') + '</ul>';
+}
+function groupBy(list, keyFn) { const m = new Map(); for (const x of list) { const k = keyFn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return [...m]; }
+function foldList(list, openAll) {
+  const scope = period + iso(range()[0]);
+  if (scope !== foldScope) { openFolds.clear(); foldScope = scope; }  // 期間を変えたら、一番新しいまとまりだけ開いた状態に戻す
+  if (period === 'day') return rowsHtml(list);
+  const sum = l => yen(l.reduce((t, x) => t + x.amount, 0));
+  const det = (key, cl, title, l, inner, first) => {
+    if (first && !openFolds.has('init:' + key)) { openFolds.add('init:' + key); openFolds.add(key); }
+    return `<details class="fold ${cl}" data-k="${key}"${openAll || openFolds.has(key) ? ' open' : ''}><summary><span class="ft">${title}</span><span class="fs">${sum(l)}</span></summary><div class="fbody">${inner}</div></details>`;
+  };
+  const days = (l, first) => groupBy(l, x => x.date).map(([ds, dl], i) => { const d = parse(ds); return det(ds, 'fd', `${d.getMonth()+1}月${d.getDate()}日（${WD[d.getDay()]}）`, dl, rowsHtml(dl), first && i === 0); }).join('');
+  const weeks = (l, first) => groupBy(l, x => x.date.slice(0, 7) + '-w' + weekInMonth(x.date)).map(([k, wl], i) => {
+    const d = parse(wl[0].date), y = d.getFullYear(), m = d.getMonth(), n = weekInMonth(wl[0].date);
+    const off = (new Date(y, m, 1).getDay() + 6) % 7, last = new Date(y, m + 1, 0).getDate();
+    const lo = Math.max(1, (n - 1) * 7 - off + 1), hi = Math.min(last, n * 7 - off);
+    return det(k, 'fw', `第${n}週<small>${m+1}/${lo}〜${m+1}/${hi}</small>`, wl, days(wl, first && i === 0), first && i === 0);
+  }).join('');
+  if (period === 'week') return days(list, true);
+  if (period === 'month') return weeks(list, true);
+  return groupBy(list, x => x.date.slice(0, 7)).map(([k, ml], i) => det(k, 'fm', `${+k.slice(5)}月`, ml, weeks(ml, i === 0), i === 0)).join('');
 }
 
 // ---- グラフ：円グラフ（ドーナツ型）。ラベルは輪の上に直接書き、入りきらない小さい種類は押すと真ん中に出す ----
@@ -528,6 +560,7 @@ $('#prev').addEventListener('click', () => shift(-1));
 $('#next').addEventListener('click', () => shift(1));
 $('#tapes').addEventListener('click', e => { const b = e.target.closest('.tape'); if (b) { picked = picked === b.dataset.cat ? null : b.dataset.cat; render(); } });
 $('#clear').addEventListener('click', () => { picked = null; render(); });
+$('#list').addEventListener('toggle', e => { const d = e.target; if (!d.matches || !d.matches('details.fold') || picked) return; d.open ? openFolds.add(d.dataset.k) : openFolds.delete(d.dataset.k); }, true);
 $('#list').addEventListener('click', e => { const b = e.target.closest('.more'); if (b) openEntry(data.records.find(x => String(x.id) === b.dataset.id)); });
 $('#add').addEventListener('click', () => openEntry(null));
 $('#setupBtn').addEventListener('click', openSettings);
