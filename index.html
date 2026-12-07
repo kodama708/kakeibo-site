@@ -66,6 +66,7 @@ h2 .clear{font:14px "Zen Kaku Gothic New",sans-serif;border:0;background:none;co
 .row .more{width:40px;height:40px;border:0;background:none;border-radius:50%;color:var(--sub)}
 .empty{color:var(--sub);text-align:center;padding:24px 0}
 .fab{position:fixed;right:max(18px,calc(50vw - 262px));bottom:22px;width:64px;height:64px;border-radius:50%;border:0;background:var(--pen);color:var(--paper);font-size:34px;line-height:1;box-shadow:0 6px 18px var(--shadow);transition:transform .15s}
+.fab[hidden]{display:none}
 .fab:active{transform:scale(.94)}
 .sheet-bg{position:fixed;inset:0;background:rgba(30,22,10,.35);display:none;align-items:flex-end;justify-content:center;z-index:10}
 .sheet-bg.open{display:flex}
@@ -94,6 +95,23 @@ input.big{font-size:26px;font-family:"Klee One",serif;font-weight:600}
 .btn.sub{background:none;color:var(--ink);border-color:var(--line)}
 .tokrow{display:flex;gap:8px;flex-wrap:wrap}.tokrow input{flex:1 1 200px}
 hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
+.views{display:flex;margin:16px 0 0;border:1.5px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.views button{flex:1;min-height:44px;border:0;background:none;border-radius:9px;font-weight:700;color:var(--sub)}
+.views button[aria-pressed=true]{background:var(--line);color:var(--ink)}
+.donut{display:block;width:min(310px,84vw);height:auto;margin:4px auto 0}
+.donut circle.seg{cursor:pointer;transition:opacity .15s}
+.donut.picked circle.seg:not(.on){opacity:.3}
+.donut .c-sub{font:12px "Zen Kaku Gothic New",sans-serif;fill:var(--sub)}
+.donut .c-num{font:600 20px "Klee One",serif;fill:var(--pen)}
+.donut .lab{font:700 11px "Zen Kaku Gothic New",sans-serif;fill:#2f2a24;pointer-events:none;transition:opacity .15s}
+.donut .lab.pc{font-weight:500;font-size:10.5px}
+.donut .lab.off{opacity:.3}
+.bar-info{margin:-4px 0 6px;color:var(--sub);font-size:14px;min-height:1.5em}
+.bar-info b{color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums}
+.bchart{display:block;width:100%;height:auto;overflow:visible}
+.bchart .grid{stroke:var(--line);stroke-width:1}
+.bchart .ax{font:10px "Zen Kaku Gothic New",sans-serif;fill:var(--sub)}
+.bchart .hit{fill:transparent;cursor:pointer}
 @media(prefers-reduced-motion:reduce){.fab{transition:none}}
 </style>
 </head>
@@ -112,6 +130,11 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
     <button type="button" id="setupBtn">鍵を入れる</button>
   </div>
 
+  <div class="views" role="group" aria-label="ページ">
+    <button data-v="note" aria-pressed="true">ノート</button>
+    <button data-v="graph" aria-pressed="false">グラフ</button>
+  </div>
+
   <div class="tabs" role="group" aria-label="期間">
     <button data-p="day" aria-pressed="false">1日</button>
     <button data-p="week" aria-pressed="false">1週間</button>
@@ -124,16 +147,27 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
     <button class="icon" id="next" aria-label="次の期間">▶</button>
   </div>
 
-  <div class="total">
+  <div class="total" id="totalBox">
     <small>この期間の出費</small>
     <div class="num hand" id="total"></div>
   </div>
 
-  <h2 class="hand">内訳</h2>
-  <div class="tapes" id="tapes"></div>
+  <div id="noteView">
+    <h2 class="hand">内訳</h2>
+    <div class="tapes" id="tapes"></div>
 
-  <h2 class="hand"><span id="listTitle">記録</span><button class="clear" id="clear" hidden>すべて表示</button></h2>
-  <div id="list"></div>
+    <h2 class="hand"><span id="listTitle">記録</span><button class="clear" id="clear" hidden>すべて表示</button></h2>
+    <div id="list"></div>
+  </div>
+
+  <div id="graphView" hidden>
+    <h2 class="hand">何に使った？</h2>
+    <div id="pie"></div>
+
+    <h2 class="hand" id="barTitle">推移</h2>
+    <p class="bar-info" id="barInfo"></p>
+    <div id="bars"></div>
+  </div>
 </div>
 
 <button class="fab" id="add" aria-label="出費を記録する">＋</button>
@@ -207,6 +241,8 @@ let period = 'month';
 let anchor = new Date();
 let picked = null;
 let editing = null;
+let view = (() => { try { return localStorage.getItem('kakeibo-view') === 'graph' ? 'graph' : 'note'; } catch { return 'note'; } })();
+let gPick = null;  // グラフのページで選んでいる種類
 
 function status(text, err) { const el = $('#status'); el.textContent = text; el.classList.toggle('err', !!err); }
 
@@ -289,8 +325,8 @@ function change(apply, message) {
 const nextId = d => Math.max(0, ...d.records.map(x => x.id || 0)) + 1;
 
 // ---- 表示 ----
-function range() {
-  const a = anchor;
+function range() { return rangeOf(period, anchor); }
+function rangeOf(period, a) {
   if (period === 'day') { const d = new Date(a.getFullYear(), a.getMonth(), a.getDate()); return [d, d]; }
   if (period === 'month') return [new Date(a.getFullYear(), a.getMonth(), 1), new Date(a.getFullYear(), a.getMonth()+1, 0)];
   if (period === 'year') return [new Date(a.getFullYear(), 0, 1), new Date(a.getFullYear(), 11, 31)];
@@ -316,6 +352,14 @@ function render() {
   const names = data.categories.map(c => c.name);
   const extra = [...new Set(inP.map(x => x.category).filter(n => !names.includes(n)))].map(n => ({name: n, color: '#cccccc'}));
   const sums = [...data.categories, ...extra].map(c => ({...c, sum: inP.filter(x => x.category === c.name).reduce((t, x) => t + x.amount, 0)}));
+  document.querySelectorAll('.views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === view));
+  $('#noteView').hidden = view !== 'note';
+  $('#graphView').hidden = view !== 'graph';
+  $('#totalBox').hidden = view === 'graph';
+  $('#add').hidden = view === 'graph';  // グラフのページは見る専用なので＋は出さない  // グラフでは円の真ん中に合計を出すので上は消す
+  renderPie(sums, total);
+  renderBars();
+
   const max = Math.max(1, ...sums.map(c => c.sum));
   $('#tapes').classList.toggle('picked', !!picked);
   $('#tapes').innerHTML = sums.map((c, i) => `
@@ -342,7 +386,89 @@ function render() {
   $('#list').innerHTML = html + '</ul>';
 }
 
+// ---- グラフ：円グラフ（ドーナツ型）。ラベルは輪の上に直接書き、入りきらない小さい種類は押すと真ん中に出す ----
+function renderPie(sums, total) {
+  const rows = sums.filter(c => c.sum > 0).sort((a, b) => b.sum - a.sum);
+  if (gPick && !rows.some(c => c.name === gPick)) gPick = null;
+  const R = 76, W = 46, C = 2 * Math.PI * R, gap = rows.length > 1 ? 2 : 0;
+  const pct = c => Math.round(c.sum / total * 100);
+  let at = 0, segs = '', labs = '';
+  for (const c of rows) {
+    const len = c.sum / total * C, on = gPick === c.name;
+    segs += `<circle class="seg${on ? ' on' : ''}" data-cat="${esc(c.name)}" cx="100" cy="100" r="${R}" fill="none" stroke="${safeColor(c.color)}" stroke-width="${W}"
+      stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-at}"><title>${esc(c.name)} ${yen(c.sum)}（${pct(c)}%）</title></circle>`;
+    const need = Math.max([...c.name].length * 11, 24) + 8;  // 文字の幅＋すき間
+    if (len >= need || rows.length === 1) {
+      const t = (at + len / 2) / C * 2 * Math.PI, x = 100 + R * Math.sin(t), y = 100 - R * Math.cos(t);
+      labs += `<text class="lab${gPick && !on ? ' off' : ''}" x="${x.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="middle">${esc(c.name)}</text>
+        <text class="lab pc${gPick && !on ? ' off' : ''}" x="${x.toFixed(1)}" y="${(y + 11).toFixed(1)}" text-anchor="middle">${pct(c)}%</text>`;
+    }
+    at += len;
+  }
+  const p = gPick && rows.find(c => c.name === gPick);
+  const center = !total ? `<text class="c-sub" x="100" y="105" text-anchor="middle">記録なし</text>`
+    : p ? `<text class="c-sub" x="100" y="86" text-anchor="middle">${esc(p.name)}</text><text class="c-num" x="100" y="109" text-anchor="middle">${yen(p.sum)}</text><text class="c-sub" x="100" y="126" text-anchor="middle">${pct(p)}%</text>`
+    : `<text class="c-sub" x="100" y="90" text-anchor="middle">合計</text><text class="c-num" x="100" y="115" text-anchor="middle">${yen(total)}</text>`;
+  const desc = total ? rows.map(c => `${c.name} ${yen(c.sum)}（${pct(c)}%）`).join('、') : '記録なし';
+  $('#pie').innerHTML = `<svg class="donut${p ? ' picked' : ''}" viewBox="0 0 200 200" role="img" aria-label="種類ごとの出費の割合：${esc(desc)}">
+    ${total ? '' : `<circle cx="100" cy="100" r="${R}" fill="none" stroke="var(--line)" stroke-width="${W}"/>`}
+    <g transform="rotate(-90 100 100)">${segs}</g>${labs}${center}</svg>`;
+}
+
+// ---- グラフ：棒グラフ（今の期間までの推移） ----
+const BAR_N = {day: 14, week: 8, month: 12, year: 5};
+let bPick = null;  // 押している棒（期間の初日）
+function moved(a, p, k) {
+  const d = new Date(a);
+  if (p === 'day') d.setDate(d.getDate() + k);
+  else if (p === 'week') d.setDate(d.getDate() + 7 * k);
+  else if (p === 'month') d.setMonth(d.getMonth() + k, 1);
+  else d.setFullYear(d.getFullYear() + k, 0, 1);
+  return d;
+}
+function barLabel(p, s) {
+  if (p === 'day') return `${s.getDate()}`;
+  if (p === 'week') return `${s.getMonth()+1}/${s.getDate()}`;
+  if (p === 'month') return `${s.getMonth()+1}月`;
+  return `${s.getFullYear()}`;
+}
+function renderBars() {
+  const n = BAR_N[period], cat = gPick;
+  const color = cat ? colorOf(cat) : 'var(--pen)';
+  const bars = [];
+  for (let k = n - 1; k >= 0; k--) {
+    const r = rangeOf(period, moved(anchor, period, -k)), [s, e] = r.map(iso);
+    const sum = data.records.filter(x => x.date >= s && x.date <= e && (!cat || x.category === cat)).reduce((t, x) => t + x.amount, 0);
+    bars.push({key: s, r, sum, cur: k === 0});
+  }
+  if (bPick && !bars.some(b => b.key === bPick)) bPick = null;
+  const unit = {day: '日', week: '週', month: 'か月', year: '年'}[period];
+  $('#barTitle').textContent = `${cat ? cat + 'の' : ''}推移（直近${n}${unit}）`;
+
+  const W = 340, H = 190, L = 44, T = 12, B = 24, ph = H - T - B, pw = W - L - 4;
+  const top = Math.max(...bars.map(b => b.sum));
+  const step = (() => { if (!top) return 1000; const raw = top / 2, m = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(f => f * m).find(v => v >= raw); })();
+  const max = step * 2;
+  const slot = pw / n, bw = Math.min(28, slot * 0.62), y = v => T + ph - v / max * ph;
+  const short = v => v >= 10000 ? `${v / 10000}万` : v.toLocaleString('ja-JP');
+  let g = '';
+  for (const v of [0, step, max]) g += `<line class="grid" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${short(v)}円</text>`;
+  const every = n > 12 ? 2 : 1;
+  bars.forEach((b, i) => {
+    const cx = L + slot * i + slot / 2, h = b.sum / max * ph, x = cx - bw / 2, yt = T + ph - h, rr = Math.min(4, h, bw / 2);
+    const on = bPick ? bPick === b.key : b.cur;
+    if (h > 0) g += `<path d="M${x},${T + ph}V${yt + rr}Q${x},${yt} ${x + rr},${yt}H${x + bw - rr}Q${x + bw},${yt} ${x + bw},${yt + rr}V${T + ph}Z" fill="${color}" opacity="${on ? 1 : .45}"/>`;
+    if ((n - 1 - i) % every === 0) g += `<text class="ax" x="${cx}" y="${H - 6}" text-anchor="middle"${on ? ' style="fill:var(--ink);font-weight:700"' : ''}>${barLabel(period, b.r[0])}</text>`;
+    g += `<rect class="hit" data-key="${b.key}" x="${L + slot * i}" y="${T}" width="${slot}" height="${ph + B}"><title>${esc(label(b.r))} ${yen(b.sum)}</title></rect>`;
+  });
+  $('#bars').innerHTML = `<svg class="bchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc($('#barTitle').textContent)}：${esc(bars.map(b => `${label(b.r)} ${yen(b.sum)}`).join('、'))}">${g}</svg>`;
+  const p = bars.find(b => bPick ? b.key === bPick : b.cur);
+  $('#barInfo').innerHTML = `${esc(label(p.r))}：<b>${yen(p.sum)}</b>`;
+}
+$('#bars').addEventListener('click', e => { const t = e.target.closest('[data-key]'); if (t) { bPick = bPick === t.dataset.key ? null : t.dataset.key; render(); } });
+
 function shift(dir) {
+  bPick = null;
   const a = new Date(anchor);
   if (period === 'day') a.setDate(a.getDate() + dir);
   else if (period === 'month') a.setMonth(a.getMonth() + dir, 1);
@@ -389,8 +515,15 @@ document.querySelector('.tabs').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const [s, en] = range().map(iso), t = iso(new Date());
   if (t >= s && t <= en) anchor = new Date();  // 今日を含む期間を見ていたら、切り替え後も今日を基準にする
-  period = b.dataset.p; render();
+  period = b.dataset.p; bPick = null; render();
 });
+document.querySelector('.views').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  view = b.dataset.v; try { localStorage.setItem('kakeibo-view', view); } catch {}
+  render();
+});
+const pickG = e => { const t = e.target.closest('[data-cat]'); if (t) { gPick = gPick === t.dataset.cat ? null : t.dataset.cat; render(); } };
+$('#pie').addEventListener('click', pickG);
 $('#prev').addEventListener('click', () => shift(-1));
 $('#next').addEventListener('click', () => shift(1));
 $('#tapes').addEventListener('click', e => { const b = e.target.closest('.tape'); if (b) { picked = picked === b.dataset.cat ? null : b.dataset.cat; render(); } });
