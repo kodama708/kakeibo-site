@@ -124,27 +124,46 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
 .bchart .grid{stroke:var(--line);stroke-width:1}
 .bchart .ax{font:10px "Zen Kaku Gothic New",sans-serif;fill:var(--sub)}
 .bchart .hit{fill:transparent;cursor:pointer}
+
+/* 全アプリ共通ルール（12/21、Notion「自作アプリ / 全アプリ共通ルール」）
+   ・画面全体は縦にも横にもスクロールしない ・データは枠（.scroller）の中だけでスクロール
+   ・上は時計・電池表示の下にさらに 16px あける ・タイトルは出さず、上の帯に切り替えと設定 */
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0}
+.page{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  padding:calc(env(safe-area-inset-top) + 16px) 18px 0}
+.page > *{flex:0 0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.topbar .views{margin:0;flex:0 1 220px}
+.topbar .views button{min-height:38px}
+.status:empty{display:none}
+.status{margin:6px 0 0}
+.tabs{margin:12px 0 4px}
+.total{margin:8px 0 6px}
+.scroller{flex:1 1 0 !important;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  margin:0 -18px;padding:0 18px calc(110px + env(safe-area-inset-bottom));border-top:1px dashed var(--line)}
+.scroller > div > h2:first-child{margin-top:16px}
+.fab{bottom:calc(22px + env(safe-area-inset-bottom))}
 @media(prefers-reduced-motion:reduce){.fab{transition:none}}
 </style>
 </head>
 <body>
 <div class="page">
-  <p class="status" id="status" role="status" aria-live="polite"></p>
-  <header>
-    <h1 class="hand">家計簿ノート</h1>
+  <!-- 上の帯（12/21 全アプリ共通ルール）：左にノート／グラフの切り替え、右に設定 -->
+  <header class="topbar">
+    <div class="views" role="group" aria-label="ページ">
+      <button data-v="note" aria-pressed="true">ノート</button>
+      <button data-v="graph" aria-pressed="false">グラフ</button>
+    </div>
     <button class="icon" id="openSet" aria-label="設定（種類と色・鍵）">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
   </header>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
 
   <div class="setup" id="setup" hidden>
     <p>記録を読み書きするには、最初にこの端末で鍵（トークン）を入れてください。</p>
     <button type="button" id="setupBtn">鍵を入れる</button>
-  </div>
-
-  <div class="views" role="group" aria-label="ページ">
-    <button data-v="note" aria-pressed="true">ノート</button>
-    <button data-v="graph" aria-pressed="false">グラフ</button>
   </div>
 
   <div class="tabs" role="group" aria-label="期間">
@@ -164,6 +183,8 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
     <div class="num hand" id="total"></div>
   </div>
 
+  <!-- ここから下だけが枠の中でスクロールする -->
+  <div class="scroller" id="scroller">
   <div id="noteView">
     <h2 class="hand">内訳</h2>
     <div class="tapes" id="tapes"></div>
@@ -179,6 +200,7 @@ hr.sep{border:0;border-top:1px dashed var(--line);margin:20px 0}
     <h2 class="hand" id="barTitle">推移</h2>
     <p class="bar-info" id="barInfo"></p>
     <div id="bars"></div>
+  </div>
   </div>
 </div>
 
