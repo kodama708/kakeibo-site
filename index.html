@@ -62,6 +62,7 @@ h2 .clear{font:14px "Zen Kaku Gothic New",sans-serif;border:0;background:none;co
 .day{font-size:14px;color:var(--sub);margin:16px 0 4px;border-bottom:1px dashed var(--line);padding-bottom:2px}
 .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--line)}
 .dot{width:14px;height:22px;background:var(--c);transform:rotate(-6deg);opacity:.9}
+.row .un{margin-left:.6em;font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:0 5px}
 .row .amt{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
 .row .more{width:40px;height:40px;border:0;background:none;border-radius:50%;color:var(--sub)}
 .fold>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-height:44px;padding:10px 2px;border-bottom:1px dashed var(--line)}
@@ -299,7 +300,7 @@ const b64encode = s => { const bytes = new TextEncoder().encode(s); let bin = ''
 
 async function gh(path, opts = {}) {
   return fetch(API + path, {
-    ...opts, cache: 'no-store',
+    ...opts, cache: 'no-store', signal: AbortSignal.timeout?.(15000),  // 電波が弱くて返事が来ないときは、あきらめて控えに残す
     headers: {Authorization: 'Bearer ' + getToken(), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? {'Content-Type': 'application/json'} : {})},
   });
 }
@@ -331,45 +332,101 @@ async function fetchLatest() {
   throw await explain(r);
 }
 
+// ---- まだ送っていない変更（12/25） ----
+// 書いたものは、まずこの端末に控えてから送る。電波がなくても消えず、つながったら自動で送る。送れたら控えから消す
+// 1件の形：key（控えの番号）・k（add 書く／edit 直す／del 消す／color 色／cat 種類を足す）・msg（履歴に残す文）と、その中身
+const PEND_KEY = 'kakeibo-pending';
+let memo = [], stored = true;  // stored：控えを端末に書けたか（書けないときは、開いている間だけ memo に持つ）
+const pend = () => { if (!stored) return memo; try { const a = JSON.parse(localStorage.getItem(PEND_KEY)); return Array.isArray(a) ? a : []; } catch { return memo; } };
+function setPend(a) { memo = a; try { a.length ? localStorage.setItem(PEND_KEY, JSON.stringify(a)) : localStorage.removeItem(PEND_KEY); stored = true; } catch { stored = false; } }
+
+let base = data;          // GitHub から最後に読んだ中身。画面に出す data は、これに控えを当てたもの
+const alias = new Map();  // 控えの番号 → 送ったあとの本当の番号（入力欄を開いている間に送り終えたとき用）
+const nextId = d => Math.max(0, ...d.records.map(x => x.id || 0)) + 1;
+const sameRec = (x, y) => x.date === y.date && x.amount === y.amount && x.category === y.category;
+// 控え ops を d に当てる。send のときは番号を「今ある最大＋1」で付け、付けた番号を o.sent に残す
+// 前に送った分が届いていて返事だけ途切れたときは、o.sent と同じ記録があるので、二重に足さない
+function replay(d, ops, send) {
+  const ids = new Map(), adds = [];
+  for (const o of ops) {
+    const id = ids.get(o.id) ?? o.id;
+    if (o.k === 'add') {
+      const old = send && o.sent && d.records.find(x => x.id === o.sent.id && sameRec(x, o.sent));
+      const n = old ? old.id : send ? nextId(d) : o.key;
+      if (!old) d.records.push({id: n, date: o.date, amount: o.amount, category: o.category});
+      ids.set(o.key, n); adds.push(o);
+    } else if (o.k === 'edit') { const x = d.records.find(x => x.id === id); if (x) Object.assign(x, {date: o.date, amount: o.amount, category: o.category}); }
+    else if (o.k === 'del') d.records = d.records.filter(x => x.id !== id);
+    else if (o.k === 'color') { const c = d.categories.find(c => c.name === o.name); if (c) c.color = o.color; }
+    else if (o.k === 'cat' && !d.categories.some(c => c.name === o.name)) d.categories.push({name: o.name, color: o.color});
+  }
+  if (send) for (const o of adds) { const x = d.records.find(x => x.id === ids.get(o.key)); o.sent = x ? {...x} : null; }
+  return ids;
+}
+function derive() { data = JSON.parse(JSON.stringify(base)); replay(data, pend(), false); }
+
 async function load() {
-  if (!getToken()) { $('#setup').hidden = false; status(''); render(); return; }
+  if (!getToken()) { $('#setup').hidden = false; status(''); derive(); render(); return; }
   $('#setup').hidden = true;
   status('記録を読み込んでいます…');
   try {
     const latest = await fetchLatest();
-    data = latest.data; loaded = true;
+    base = latest.data; loaded = true;
     status(latest.sha ? '' : 'まだ記録がありません。＋から書くと、記録のファイルが作られます。');
   } catch (e) {
     loaded = false;
-    status(e instanceof GhError ? e.message : 'ネットにつながっていないようです。つながってから開き直してください。', true);
+    const n = pend().length;
+    status((e instanceof GhError ? e.message : 'ネットにつながっていないようです。つながったら読み直します。') + (n ? ` 未送信の${n}件は、この端末に控えてあります。` : ''), true);
   }
-  render();
+  derive(); render();
+  if (loaded) flush();
 }
 
-// 変更は「最新を読む → 変更を当てる → 保存」。ほかの端末と同時に書いても上書きし合わないよう、ぶつかったらやり直す
-let queue = Promise.resolve();
-function change(apply, message) {
-  apply(data); render();  // 先に画面へ反映
-  queue = queue.then(async () => {
-    status('保存しています…');
-    try {
-      for (let tries = 0; tries < 3; tries++) {
-        const latest = await fetchLatest();
-        apply(latest.data);
-        const body = {message, content: b64encode(JSON.stringify(latest.data, null, 2) + '\n'), ...(latest.sha ? {sha: latest.sha} : {})};
-        const r = await gh(`/contents/${FILE}`, {method: 'PUT', body: JSON.stringify(body)});
-        if (r.ok) { data = latest.data; loaded = true; render(); status('保存しました'); setTimeout(() => { if ($('#status').textContent === '保存しました') status(''); }, 2000); return; }
-        if (r.status !== 409 && r.status !== 422) throw await explain(r);
-      }
-      throw new GhError('ほかの端末と同時に書き込んでいて保存できませんでした。もう一度試してください。');
-    } catch (e) {
-      status((e instanceof GhError ? e.message : 'ネットにつながっていないため、保存できませんでした。') + ' 画面は保存済みの内容に戻します。', true);
-      try { data = (await fetchLatest()).data; } catch {}
-      render();
-    }
-  });
+function change(op) {
+  const last = pend().at(-1)?.key || 0;
+  setPend([...pend(), {...op, id: alias.get(op.id) ?? op.id, key: Math.max(Date.now(), last + 1)}]);
+  derive(); render();  // 先に画面へ反映
+  flush();
 }
-const nextId = d => Math.max(0, ...d.records.map(x => x.id || 0)) + 1;
+
+// 控えを送る：「最新を読む → 控えを当てる → 保存」。ほかの端末と同時に書いてぶつかったら、最新を読み直してやり直す
+let busy = false, again = false, retry;
+async function flush() {
+  if (busy) { again = true; return; }
+  if (!pend().length || !getToken()) return;
+  busy = true; clearTimeout(retry);
+  try {
+    do {
+      again = false;
+      const ops = pend(), keys = new Set(ops.map(o => o.key));
+      if (!ops.length) break;
+      status('保存しています…');
+      let ok = false;
+      for (let tries = 0; tries < 3 && !ok; tries++) {
+        const {data: d, sha} = await fetchLatest(), before = JSON.stringify(d), ids = replay(d, ops, true);
+        if (JSON.stringify(d) !== before) {
+          setPend([...ops, ...pend().filter(o => !keys.has(o.key))]);  // 付けた番号を、送る前に控えておく
+          const body = {message: ops.map(o => o.msg).join('\n'), content: b64encode(JSON.stringify(d, null, 2) + '\n'), ...(sha ? {sha} : {})};
+          const r = await gh(`/contents/${FILE}`, {method: 'PUT', body: JSON.stringify(body)});
+          if (r.status === 409 || r.status === 422) continue;
+          if (!r.ok) throw await explain(r);
+        }
+        ids.forEach((id, key) => alias.set(key, id));
+        setPend(pend().filter(o => !keys.has(o.key)).map(o => ({...o, id: alias.get(o.id) ?? o.id})));
+        base = d; loaded = ok = true; derive(); render();
+      }
+      if (!ok) throw new GhError('ほかの端末と同時に書き込んでいて、まだ送れていません。');
+    } while (again || pend().length);
+    status('保存しました'); setTimeout(() => { if ($('#status').textContent === '保存しました') status(''); }, 2000);
+  } catch (e) {
+    const n = pend().length, gh = e instanceof GhError;
+    status((gh ? e.message : '電波がないようです。') + (stored ? `この端末に控えました（未送信 ${n}件）。${gh ? '' : 'つながったら自動で送ります。'}` : `未送信の${n}件を端末に控えられませんでした。送り終わるまで、アプリを閉じないでください。`), gh || !stored);
+    retry = setTimeout(flush, 30000);
+  }
+  busy = false;
+}
+const wake = () => { if (document.visibilityState !== 'visible' || !getToken()) return; loaded ? flush() : load(); };
+addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
 
 // ---- 表示 ----
 function range() { return rangeOf(period, anchor); }
@@ -428,7 +485,8 @@ const openFolds = new Set(); let foldScope = '';
 const WD = '日月火水木金土';
 function weekInMonth(ds) { const d = parse(ds), off = (new Date(d.getFullYear(), d.getMonth(), 1).getDay() + 6) % 7; return Math.floor((d.getDate() + off - 1) / 7) + 1; }
 function rowsHtml(list) {
-  return '<ul class="list">' + list.map(x => `<li class="row" style="--c:${colorOf(x.category)}"><span class="dot" aria-hidden="true"></span><span>${esc(x.category)}</span><span class="amt">${yen(x.amount)}</span><button class="more" data-id="${esc(x.id)}" aria-label="${esc(x.category)} ${yen(x.amount)}を直す・消す">✎</button></li>`).join('') + '</ul>';
+  const un = new Set(pend().flatMap(o => o.k === 'add' ? [o.key] : o.k === 'edit' ? [o.id] : []));  // まだ送っていない記録には印を付ける
+  return '<ul class="list">' + list.map(x => `<li class="row" style="--c:${colorOf(x.category)}"><span class="dot" aria-hidden="true"></span><span>${esc(x.category)}${un.has(x.id) ? '<small class="un">未送信</small>' : ''}</span><span class="amt">${yen(x.amount)}</span><button class="more" data-id="${esc(x.id)}" aria-label="${esc(x.category)} ${yen(x.amount)}を直す・消す">✎</button></li>`).join('') + '</ul>';
 }
 function groupBy(list, keyFn) { const m = new Map(); for (const x of list) { const k = keyFn(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return [...m]; }
 function foldList(list, openAll) {
@@ -571,7 +629,8 @@ function colors() {
 }
 function tokState() {
   const has = !!getToken();
-  $('#tokState').textContent = has ? 'この端末には鍵が保存されています。' : 'この端末にはまだ鍵がありません。';
+  const n = pend().length;
+  $('#tokState').textContent = (has ? 'この端末には鍵が保存されています。' : 'この端末にはまだ鍵がありません。') + (n ? `まだ送っていない変更が${n}件、この端末に控えてあります。` : '');
   $('#tokDel').hidden = !has;
 }
 function openSettings() { colors(); tokState(); $('#tokMsg').textContent = ''; $('#catMsg').textContent = ''; $('#setBg').classList.add('open'); }
@@ -604,7 +663,7 @@ $('#entryBg').addEventListener('click', e => { if (e.target.id === 'entryBg') cl
 $('#fDel').addEventListener('click', () => {
   const id = editing.id, msg = `記録を消す: ${editing.date} ${editing.category} ${editing.amount}円`;
   closeEntry();
-  change(d => { d.records = d.records.filter(x => x.id !== id); }, msg);
+  change({k: 'del', id, msg});
 });
 $('#entry').addEventListener('submit', e => {
   e.preventDefault();
@@ -615,10 +674,9 @@ $('#entry').addEventListener('submit', e => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { $('#fMsg').textContent = '日付を入れてください。'; return; }
   const cat = fCat;
   if (editing) {
-    const id = editing.id;
-    change(d => { const x = d.records.find(x => x.id === id); if (x) Object.assign(x, {amount, date, category: cat}); }, `記録を直す: ${date} ${cat} ${amount}円`);
+    change({k: 'edit', id: editing.id, date, amount, category: cat, msg: `記録を直す: ${date} ${cat} ${amount}円`});
   } else {
-    change(d => { d.records.push({id: nextId(d), date, amount, category: cat}); }, `記録を書く: ${date} ${cat} ${amount}円`);
+    change({k: 'add', date, amount, category: cat, msg: `記録を書く: ${date} ${cat} ${amount}円`});
   }
   closeEntry();
 });
@@ -633,7 +691,7 @@ $('#colors').addEventListener('change', e => {  // 決めたら保存
   const i = e.target.dataset.i; if (i == null) return;
   const name = data.categories[i].name, color = safeColor(e.target.value);
   if (!getToken()) return;
-  change(d => { const c = d.categories.find(c => c.name === name); if (c) c.color = color; }, `色を変える: ${name}`);
+  change({k: 'color', name, color, msg: `色を変える: ${name}`});
 });
 $('#addCat').addEventListener('click', () => {
   const n = $('#newCat').value.trim();
@@ -641,7 +699,7 @@ $('#addCat').addEventListener('click', () => {
   if (data.categories.some(c => c.name === n)) { $('#catMsg').textContent = 'その種類はもうあります。'; return; }
   if (!getToken()) { $('#catMsg').textContent = '先に鍵を入れてください。'; return; }
   $('#newCat').value = ''; $('#catMsg').textContent = '';
-  change(d => { if (!d.categories.some(c => c.name === n)) d.categories.push({name: n, color: '#d9c9a8'}); }, `種類を足す: ${n}`);
+  change({k: 'cat', name: n, color: '#d9c9a8', msg: `種類を足す: ${n}`});
   setTimeout(colors, 0);
 });
 $('#tokSave').addEventListener('click', () => {
@@ -652,7 +710,7 @@ $('#tokSave').addEventListener('click', () => {
   $('#setBg').classList.remove('open');
   load();
 });
-$('#tokDel').addEventListener('click', () => { setToken(''); tokState(); data = {categories: DEFAULT_CATS.map(c => ({...c})), records: []}; loaded = false; load(); });
+$('#tokDel').addEventListener('click', () => { setToken(''); tokState(); base = {categories: DEFAULT_CATS.map(c => ({...c})), records: []}; loaded = false; load(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeEntry(); $('#setBg').classList.remove('open'); } });
 
 load();
